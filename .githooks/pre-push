@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+#
+# Rejects pushes of release tags whose name does not match the version declared
+# in pubspec.yaml at the tagged commit.
+#
+# Enable once per clone:
+#   git config core.hooksPath .githooks
+#
+# GitHub Actions remains authoritative. This hook only fails fast locally and
+# can be bypassed with `git push --no-verify`.
+
+set -euo pipefail
+
+repo_root="$(git rev-parse --show-toplevel)"
+
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+  # Check the name that will exist on the remote. Matching remote_ref also
+  # catches refspec forms such as `git push origin HEAD:refs/tags/v1.2.3`.
+  [[ "$remote_ref" == refs/tags/v[0-9]* ]] || continue
+
+  # Tag deletions report a zero object ID and must not be checked.
+  [[ "$local_sha" != 0000000000000000000000000000000000000000 ]] || continue
+
+  tag="${remote_ref#refs/tags/}"
+  if ! commit="$(git rev-parse --verify "${local_sha}^{commit}")"; then
+    echo "FAIL: cannot resolve tag $tag to a commit" >&2
+    exit 1
+  fi
+
+  "$repo_root/scripts/verify_release_tag.sh" "$tag" "$commit"
+done

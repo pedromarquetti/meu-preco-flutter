@@ -23,6 +23,7 @@
     - [Pages deployment](#pages-deployment)
     - [Release workflow](#release-workflow)
     - [Versioning and tags](#versioning-and-tags)
+    - [Local pre-push tag check](#local-pre-push-tag-check)
     - [Required variables and secrets](#required-variables-and-secrets)
     - [Release approval and verification](#release-approval-and-verification)
     - [Rollback and retries](#rollback-and-retries)
@@ -510,6 +511,23 @@ version: 1.4.2+17
   a new version with a higher version code.
 - Prerelease suffixes work when `pubspec.yaml` and the tag match exactly, for
   example `1.4.2-beta.1+18` with tag `v1.4.2-beta.1`.
+
+### Local pre-push tag check
+
+Enable the repository hook once per clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+`.githooks/pre-push` checks every pushed release tag (`v` followed by a digit)
+against `pubspec.yaml` **at the tagged commit** by calling
+`scripts/verify_release_tag.sh <tag> <commit>`. Using the tagged commit means
+uncommitted version changes or another checked-out branch cannot mask a
+mismatch. Tag deletions and non-release tags are ignored.
+
+Hooks are local and can be bypassed with `git push --no-verify`, so CI remains
+the authoritative check.
 
 ### Required variables and secrets
 
