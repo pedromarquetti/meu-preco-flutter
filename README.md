@@ -522,9 +522,19 @@ git config core.hooksPath .githooks
 
 `.githooks/pre-push` checks every pushed release tag (`v` followed by a digit)
 against `pubspec.yaml` **at the tagged commit** by calling
-`scripts/verify_release_tag.sh <tag> <commit>`. Using the tagged commit means
-uncommitted version changes or another checked-out branch cannot mask a
-mismatch. Tag deletions and non-release tags are ignored.
+`scripts/verify_release_tag.sh <tag> <commit>`. It also checks release tags
+pointing at the tip of every pushed branch, so a plain `git push` cannot publish
+a tagged commit whose tag disagrees with `pubspec.yaml` even when the tag ref
+itself is not part of that push.
+
+Using the tagged commit means uncommitted version changes or another
+checked-out branch cannot mask a mismatch. Tag deletions and non-release tags
+are ignored. To avoid publishing the branch before a mismatched tag is rejected,
+push both refs atomically:
+
+```sh
+git push --atomic origin master vX.Y.Z
+```
 
 Hooks are local and can be bypassed with `git push --no-verify`, so CI remains
 the authoritative check.

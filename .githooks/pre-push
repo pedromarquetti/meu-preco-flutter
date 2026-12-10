@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 #
-# Rejects pushes of release tags whose name does not match the version declared
-# in pubspec.yaml at the tagged commit.
+# Rejects pushes when a release tag does not match the version declared in
+# pubspec.yaml at the tagged commit.
+#
+# Checked refs:
+#   - Every pushed release tag (v followed by a digit).
+#   - Every release tag pointing at the tip of a pushed branch, even when the
+#     tag itself is not part of the push.
 #
 # Enable once per clone:
 #   git config core.hooksPath .githooks
@@ -12,20 +17,46 @@
 set -euo pipefail
 
 repo_root="$(git rev-parse --show-toplevel)"
+zero_oid="0000000000000000000000000000000000000000"
+validated_tags=" "
 
-while read -r _local_ref local_sha remote_ref _remote_sha; do
-  # Check the name that will exist on the remote. Matching remote_ref also
-  # catches refspec forms such as `git push origin HEAD:refs/tags/v1.2.3`.
-  [[ "$remote_ref" == refs/tags/v[0-9]* ]] || continue
+resolve_commit() {
+  git rev-parse --verify "$1^{commit}"
+}
 
-  # Tag deletions report a zero object ID and must not be checked.
-  [[ "$local_sha" != 0000000000000000000000000000000000000000 ]] || continue
+validate_tag() {
+  local tag="$1" commit="$2"
 
-  tag="${remote_ref#refs/tags/}"
-  if ! commit="$(git rev-parse --verify "${local_sha}^{commit}")"; then
-    echo "FAIL: cannot resolve tag $tag to a commit" >&2
-    exit 1
-  fi
+  case " $validated_tags " in
+    *" $tag "*) return 0 ;;
+  esac
 
   "$repo_root/scripts/verify_release_tag.sh" "$tag" "$commit"
+  validated_tags+=" $tag "
+}
+
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+  # Deletions report a zero object ID and must not be checked.
+  [[ "$local_sha" != "$zero_oid" ]] || continue
+
+  if [[ "$remote_ref" == refs/tags/v[0-9]* ]]; then
+    tag="${remote_ref#refs/tags/}"
+    if ! commit="$(resolve_commit "$local_sha")"; then
+      echo "FAIL: cannot resolve tag $tag to a commit" >&2
+      exit 1
+    fi
+    validate_tag "$tag" "$commit"
+  elif [[ "$remote_ref" == refs/heads/* ]]; then
+    # A branch can be tagged locally without the tag ref being part of the
+    # push. Check those tags too, so a plain `git push` cannot publish a
+    # tagged commit whose tag disagrees with pubspec.yaml.
+    if ! commit="$(resolve_commit "$local_sha")"; then
+      echo "FAIL: cannot resolve pushed ref $remote_ref to a commit" >&2
+      exit 1
+    fi
+    while IFS= read -r tag; do
+      [[ -n "$tag" ]] || continue
+      validate_tag "$tag" "$commit"
+    done < <(git tag --points-at "$commit" --list 'v[0-9]*')
+  fi
 done
